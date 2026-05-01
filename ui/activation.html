@@ -108,7 +108,6 @@
 
     <div class="row actions">
         <button id="activateBtn" class="btn">激活</button>
-        <button id="exitBtn" class="btn secondary">退出</button>
     </div>
 
     <div id="status" class="status info"><span class="dot"></span><span id="statusText">等待操作</span></div>
@@ -123,7 +122,6 @@
     const deviceCard = deviceEl.parentElement;
     const codeEl = document.getElementById('code');
     const btn = document.getElementById('activateBtn');
-    const exitBtn = document.getElementById('exitBtn');
     const copyBtn = document.getElementById('copyBtn');
     const clearBtn = document.getElementById('clearBtn');
 
@@ -168,7 +166,7 @@
         try{
             const r = await fetch('/auth/status');
             const j = await safeJson(r);
-            if(j && j.code===0){ setStatus('已激活 — 允许访问', 'ok'); setTimeout(()=>{ window.location.href = '/home'; }, 800); return true; }
+            if(j && j.code===0){ setStatus('已激活 — 允许访问', 'ok'); setTimeout(()=>{ window.location.href = '/home_page'; }, 800); return true; }
             return false;
         }catch(e){ return false; }
     }
@@ -201,12 +199,11 @@
             });
             const j = await safeJson(res);
             if(!j){ setStatus('服务错误，请联系管理员', 'error'); btn.disabled=false; return; }
-            if(j.code===0){ setStatus('激活成功，正在进入系统', 'ok'); setTimeout(()=>{ window.location.href = '/home'; }, 600); }
+            if(j.code===0){ setStatus('激活成功，正在进入系统', 'ok'); setTimeout(()=>{ window.location.href = '/home_page'; }, 600); }
             else { setStatus('❌ ' + (j.msg || '激活失败'), 'error'); btn.disabled=false; }
         }catch(e){ setStatus('网络错误', 'error'); btn.disabled=false; }
     });
 
-    exitBtn.addEventListener('click', ()=>{ try{ window.close(); }catch(e){} });
 })();
 </script>
 </body>

@@ -42,7 +42,7 @@ class Engine:
 
     @property
     def base_url(self) -> str:
-        return f"http://{self._host}:{self._port}/"
+        return f"http://{self._host}:{self._port}/activation_page"
 
     def _wait_port_ready(self, timeout_seconds: float = 8.0) -> bool:
         deadline = time.time() + timeout_seconds

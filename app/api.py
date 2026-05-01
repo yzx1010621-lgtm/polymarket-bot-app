@@ -122,41 +122,23 @@ def _extract_auth_data(
 
 
 def get_hardware_id() -> str:
-    """Return a reasonably stable hardware id for this machine.
-    Uses the MAC (uuid.getnode()) combined with platform.node(), hashed.
-    """
+    """Generate a stable, short device code for this machine."""
     node = uuid.getnode()
     host = platform.node() or ""
     raw = f"{node}-{host}"
-    return hashlib.sha256(raw.encode()).hexdigest()
+    digest = hashlib.sha256(raw.encode()).hexdigest().upper()
+    return f"DEV-{digest[:16]}"
 
 
-@app.get('/')
-async def root_page():
-    """Activated users go to index, otherwise go to activation page."""
-    try:
-        device_id = get_hardware_id()
-        user = db.get_user_by_device(device_id)
-    except Exception:
-        user = None
-    target_file = "activation.html"
-    if user and user.get("activation_code"):
-        target_file = "index.html"
-    path = os.path.join(os.path.dirname(__file__), '..', 'ui', target_file)
-    if os.path.exists(path):
-        return FileResponse(path)
-    raise HTTPException(status_code=404, detail=f'{target_file} not found')
-
-
-@app.get('/activation')
-async def activate_page():
+@app.get('/activation_page')
+async def activation_page():
     path = os.path.join(os.path.dirname(__file__), '..', 'ui', 'activation.html')
     if os.path.exists(path):
         return FileResponse(path)
     raise HTTPException(status_code=404, detail='activation page not found')
 
 
-@app.get('/home')
+@app.get('/home_page')
 async def home_page():
     path = os.path.join(os.path.dirname(__file__), '..', 'ui', 'index.html')
     if os.path.exists(path):
