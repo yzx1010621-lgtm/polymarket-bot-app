@@ -9,7 +9,7 @@ def resolve_window_size_by_url(url: str) -> tuple[int, int]:
     return MAIN_SIZE
 
 
-def open_main_window(url: str = "http://127.0.0.1:8000/") -> bool:
+def open_main_window(url: str = "http://127.0.0.1:8000/activation_page") -> bool:
     """
     打开桌面窗口并加载指定 URL。
     成功返回 True；失败时抛出异常。

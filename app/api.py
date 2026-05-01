@@ -1,13 +1,11 @@
 import hashlib
-import json
-import urllib.error
-import urllib.request
-import platform
-import uuid
 import os
+import platform
 import time
-from typing import Optional, Dict, Any
+import uuid
+from typing import Any, Dict, Optional
 
+import httpx
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
@@ -16,12 +14,13 @@ from . import db
 
 app = FastAPI()
 
-# Ensure DB is initialized
 try:
     db.init_db()
 except Exception:
-    # ignore initialization errors here; they will surface on DB operations
     pass
+
+VALID_ACTIVATION_CODE = "A1B2C3D4E5F6G7H8I9J0K1L2M3N4O5P6"
+AUTH_URL = "http://127.0.0.1:8000/auth"
 
 
 class ActivateRequest(BaseModel):
@@ -29,200 +28,188 @@ class ActivateRequest(BaseModel):
     activation_code: str
 
 
-def make_response(code: int, msg: str, data: Optional[Dict[str, Any]]):
-    return {"code": code, "msg": msg, "data": data}
+class UserAuthInfo(BaseModel):
+    user_id: int
+    device_id: str
+    activation_code: str
+    activated_at: int
+    expires_at: int
 
 
-def _validate_activation_code(code: str) -> bool:
-    # Placeholder validation: non-empty and length between 4 and 64.
-    return isinstance(code, str) and 4 <= len(code) <= 64
+class R(BaseModel):
+    code: int
+    msg: str
+    data: Optional[Dict[str, Any]] = None
+
+    @classmethod
+    def ok(cls, data: Optional[Dict[str, Any]] = None) -> "R":
+        return cls(code=0, msg="success", data=data)
+
+    @classmethod
+    def fail(cls, msg: str) -> "R":
+        return cls(code=500, msg=msg, data=None)
 
 
-def _activation_server_url() -> str:
-    return (os.getenv("ACTIVATION_SERVER_URL") or "").strip()
+@app.post("/auth", response_model=R)
+async def mock_auth(req: ActivateRequest):
+    """模拟后端验证接口，上线后替换 AUTH_URL 指向真实后端即可。"""
+    if req.activation_code != VALID_ACTIVATION_CODE:
+        return R.fail("激活码错误")
 
-
-def _parse_remote_response(payload: Dict[str, Any]) -> Dict[str, Any]:
-    """Standardize remote payload to {code,msg,data}."""
-    if not isinstance(payload, dict):
-        return make_response(5001, "invalid backend response", None)
-
-    if "code" not in payload or "msg" not in payload or "data" not in payload:
-        return make_response(5002, "backend response schema error", None)
-
-    return make_response(
-        int(payload.get("code", -1)),
-        str(payload.get("msg", "")),
-        payload.get("data"),
-    )
-
-
-def _mock_verify_activation(device_id: str, activation_code: str) -> Dict[str, Any]:
-    """Local fallback when ACTIVATION_SERVER_URL is not configured."""
     now = int(time.time())
-    code = activation_code.upper()
-    if code.startswith("EXPIRED-"):
-        return make_response(1003, "Activation expired", None)
-    if code.startswith("DENY-"):
-        return make_response(1002, "Device not allowed", None)
-    if len(activation_code) < 6:
-        return make_response(1001, "Invalid activation code", None)
-    return make_response(
-        0,
-        "success",
-        {
-            "user_id": 1001,
-            "device_id": device_id,
-            "expires_at": now + 30 * 24 * 3600,
-            "activated_at": now,
-        },
+    auth = UserAuthInfo(
+        user_id=1001,
+        device_id=req.device_id,
+        activation_code=req.activation_code,
+        activated_at=now,
+        expires_at=now + 30 * 24 * 3600,
     )
+    return R.ok(auth.model_dump())
 
 
-def verify_activation_online(device_id: str, activation_code: str) -> Dict[str, Any]:
-    """Verify activation by backend; fallback to local mock when no URL configured."""
-    url = _activation_server_url()
-    if not url:
-        return _mock_verify_activation(device_id, activation_code)
-
-    body = json.dumps(
-        {"device_id": device_id, "activation_code": activation_code}
-    ).encode("utf-8")
-    req = urllib.request.Request(
-        url=url,
-        data=body,
-        headers={"Content-Type": "application/json"},
-        method="POST",
-    )
+async def _verify_online(device_id: str, activation_code: str) -> R:
+    """请求后端验证激活码。"""
+    body = {"device_id": device_id, "activation_code": activation_code}
     try:
-        with urllib.request.urlopen(req, timeout=8) as resp:
-            payload = json.loads(resp.read().decode("utf-8"))
-            return _parse_remote_response(payload)
-    except urllib.error.HTTPError as http_err:
+        async with httpx.AsyncClient(timeout=8) as client:
+            resp = await client.post(AUTH_URL, json=body)
+            resp.raise_for_status()
+            payload = resp.json()
+    except httpx.HTTPStatusError as e:
         try:
-            payload = json.loads(http_err.read().decode("utf-8"))
-            return _parse_remote_response(payload)
+            payload = e.response.json()
         except Exception:
-            return make_response(5003, f"activation backend http {http_err.code}", None)
-    except Exception:
-        return make_response(5004, "activation backend unavailable", None)
+            return R.fail(f"后端 HTTP 错误 {e.response.status_code}")
+        if not isinstance(payload, dict) or not all(k in payload for k in ("code", "msg", "data")):
+            return R.fail("响应格式错误")
+        return R(
+            code=int(payload["code"]),
+            msg=str(payload["msg"]),
+            data=payload.get("data"),
+        )
+    except httpx.RequestError:
+        return R.fail("后端不可用")
+
+    if not isinstance(payload, dict):
+        return R.fail("无效的后端响应")
+    if not all(k in payload for k in ("code", "msg", "data")):
+        return R.fail("后端响应格式错误")
+
+    return R(
+        code=int(payload["code"]),
+        msg=str(payload["msg"]),
+        data=payload.get("data"),
+    )
 
 
-def _extract_auth_data(
-    remote_data: Optional[Dict[str, Any]], device_id: str
-) -> Dict[str, Any]:
+def _sync_auth_data(
+    device_id: str,
+    activation_code: str,
+    remote_data: Optional[Dict[str, Any]],
+) -> UserAuthInfo:
     now = int(time.time())
-    data = remote_data or {}
-    return {
-        "user_id": int(data.get("user_id", 1001)),
-        "device_id": str(data.get("device_id", device_id)),
-        "expires_at": int(data.get("expires_at", now + 30 * 24 * 3600)),
-        "activated_at": int(data.get("activated_at", now)),
-    }
+    auth = UserAuthInfo(
+        user_id=int(remote_data.get("user_id", 1001)) if remote_data else 1001,
+        device_id=str(remote_data.get("device_id", device_id)) if remote_data else device_id,
+        activation_code=activation_code,
+        activated_at=int(remote_data.get("activated_at", now)),
+        expires_at=int(remote_data.get("expires_at", now + 30 * 24 * 3600)),
+    )
+    db.upsert_user(
+        auth.user_id,
+        auth.device_id,
+        activation_code,
+        auth.activated_at,
+        auth.expires_at,
+    )
+    return auth
 
 
 def get_hardware_id() -> str:
-    """Generate a stable, short device code for this machine."""
-    node = uuid.getnode()
-    host = platform.node() or ""
-    raw = f"{node}-{host}"
-    digest = hashlib.sha256(raw.encode()).hexdigest().upper()
-    return f"DEV-{digest[:16]}"
+    try:
+        node = uuid.getnode()
+        if (node >> 40) & 0x01:
+            base = platform.node() or "unknown"
+        else:
+            base = str(node)
+        raw = f"{base}-{platform.system()}-{platform.release()}"
+        return hashlib.sha256(raw.encode()).hexdigest()[:32]
+    except Exception:
+        return hashlib.sha256(str(uuid.uuid4()).encode()).hexdigest()[:32]
 
 
-@app.get('/activation_page')
+@app.get("/activation_page")
 async def activation_page():
-    path = os.path.join(os.path.dirname(__file__), '..', 'ui', 'activation.html')
+    path = os.path.join(os.path.dirname(__file__), "..", "ui", "activation.html")
     if os.path.exists(path):
         return FileResponse(path)
-    raise HTTPException(status_code=404, detail='activation page not found')
+    raise HTTPException(status_code=404, detail="激活页面未找到")
 
 
-@app.get('/home_page')
+@app.get("/home_page")
 async def home_page():
-    path = os.path.join(os.path.dirname(__file__), '..', 'ui', 'index.html')
+    path = os.path.join(os.path.dirname(__file__), "..", "ui", "index.html")
     if os.path.exists(path):
         return FileResponse(path)
-    raise HTTPException(status_code=404, detail='home page not found')
+    raise HTTPException(status_code=404, detail="主页未找到")
 
 
-@app.post('/activate')
+@app.post("/activate", response_model=R)
 async def activate(req: ActivateRequest):
-    device_id = (req.device_id or "").strip()
-    activation_code = (req.activation_code or "").strip()
+    device_id = req.device_id.strip()
+    activation_code = req.activation_code.strip()
+
     if not device_id:
-        return make_response(1005, "device id required", None)
-    if not _validate_activation_code(activation_code):
-        return make_response(1001, "Invalid activation code", None)
+        return R.fail("需要设备ID")
 
-    already_used = db.get_user_by_activation_code_for_other_device(
-        activation_code, device_id
-    )
-    if already_used:
-        return make_response(1004, "Activation code already used", None)
+    if db.get_user_by_activation_code_for_other_device(activation_code, device_id):
+        return R.fail("激活码已被使用")
 
-    remote = verify_activation_online(device_id, activation_code)
-    if remote.get("code") != 0:
-        return remote
+    result = await _verify_online(device_id, activation_code)
+    if result.code != 0:
+        return result
 
-    auth_data = _extract_auth_data(remote.get("data"), device_id)
     try:
-        db.upsert_user(
-            auth_data["user_id"],
-            auth_data["device_id"],
-            activation_code,
-            auth_data["activated_at"],
-            auth_data["expires_at"],
-        )
+        auth = _sync_auth_data(device_id, activation_code, result.data)
     except Exception:
-        return make_response(5000, "db error", None)
+        return R.fail("数据错误")
 
-    return make_response(0, "success", auth_data)
+    return R.ok(auth.model_dump())
 
 
-@app.get('/device')
+@app.get("/device", response_model=R)
 async def get_device():
-    """返回设备唯一 ID，供激活页面使用。"""
     try:
         device_id = get_hardware_id()
-        return make_response(0, 'ok', {'device_id': device_id})
+        return R.ok({"device_id": device_id})
     except Exception:
-        return make_response(500, '获取设备ID失败', None)
+        return R.fail("获取设备ID失败")
 
 
-@app.get('/auth/status')
+@app.get("/auth/status", response_model=R)
 async def auth_status():
-    """检查本机授权状态，并在已激活时执行后端在线校验。"""
     try:
         device_id = get_hardware_id()
     except Exception:
-        device_id = None
+        return R.fail("设备ID不可用")
 
-    if not device_id:
-        return make_response(1005, "device id unavailable", None)
-
+    user = None
     try:
         user = db.get_user_by_device(device_id)
     except Exception:
-        user = None
+        pass
 
     if not user or not user.get("activation_code"):
-        return make_response(1006, "not activated", None)
+        return R.fail("未激活")
 
-    remote = verify_activation_online(device_id, user["activation_code"])
-    if remote.get("code") != 0:
+    activation_code = str(user["activation_code"])
+    remote = await _verify_online(device_id, activation_code)
+    if remote.code != 0:
         return remote
 
-    auth_data = _extract_auth_data(remote.get("data"), device_id)
     try:
-        db.upsert_user(
-            auth_data["user_id"],
-            auth_data["device_id"],
-            user["activation_code"],
-            auth_data["activated_at"],
-            auth_data["expires_at"],
-        )
+        auth = _sync_auth_data(device_id, activation_code, remote.data)
     except Exception:
-        return make_response(5000, "db error", None)
+        return R.fail("数据库错误")
 
-    return make_response(0, "success", auth_data)
+    return R.ok(auth.model_dump())
