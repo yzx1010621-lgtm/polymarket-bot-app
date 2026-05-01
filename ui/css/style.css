@@ -1,0 +1,46 @@
+/* ui/css/style.css */
+:root{
+  --bg:#0b1220; --panel:#0f1724; --muted:#8b98ad; --accent:#2dd4bf; --danger:#ff6b6b; --glass:rgba(255,255,255,0.03);
+}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0;font-family:Inter,Segoe UI,Arial,sans-serif;background:var(--bg);color:#dbe7f2}
+.app{display:flex;flex-direction:column;height:100vh}
+.topbar{height:56px;display:flex;align-items:center;justify-content:space-between;padding:0 16px;background:linear-gradient(180deg, rgba(255,255,255,0.02), transparent);border-bottom:1px solid rgba(255,255,255,0.03)}
+.brand{font-weight:600}
+.timeframes button{background:transparent;border:0;color:var(--muted);padding:8px 12px;margin:0 6px;border-radius:8px;cursor:pointer;font-size:14px}
+.timeframes button.active{color:#0b1220;background:var(--accent);font-weight:600}
+.main{display:flex;flex:1;gap:16px;padding:16px}
+.left{flex:1;display:flex;flex-direction:column;gap:12px}
+.chart{flex:1;background:var(--panel);border-radius:8px;padding:8px;border:1px solid rgba(255,255,255,0.03);min-height:420px}
+.volumeChart{height:100px;background:var(--panel);border-radius:8px;padding:8px;border:1px solid rgba(255,255,255,0.03)}
+/* Wider right column for better legibility and larger controls/icons */
+.right{width:480px;display:flex;flex-direction:column;gap:14px}
+.card{background:linear-gradient(180deg, rgba(255,255,255,0.015), transparent);padding:12px;border-radius:8px;border:1px solid rgba(255,255,255,0.03)}
+.card-title{font-size:13px;color:var(--muted);margin-bottom:8px}
+.market-overview .market-title{font-weight:700}
+.market-price{display:flex;align-items:center;gap:12px;margin:10px 0}
+.market-price #price{font-size:28px;font-weight:800}
+.change{color:var(--muted);font-size:13px}
+.market-stats{display:flex;justify-content:space-between;color:var(--muted);font-size:13px}
+.order-form .form-row{display:flex;flex-direction:column;margin-bottom:8px}
+.order-form label{font-size:12px;color:var(--muted);margin-bottom:6px}
+.order-form input, .order-form select{padding:10px;border-radius:8px;border:1px solid rgba(255,255,255,0.03);background:var(--glass);color:inherit;font-size:14px}
+.form-actions{display:flex;gap:8px}
+.btn{padding:8px 12px;border-radius:6px;border:0;cursor:pointer}
+.btn.primary{background:var(--accent);color:#071017}
+.orderbook .book-columns{display:flex;gap:8px}
+.book-list{height:160px;overflow:auto;font-family:monospace;font-size:14px}
+.book-list .row{display:flex;justify-content:space-between;padding:4px 6px;border-radius:4px}
+.book-sell .row{color:var(--danger)}
+.book-buy .row{color:#7ef3b6}
+.trades-list{height:150px;overflow:auto;font-size:14px}
+.trades-list .trade{display:flex;justify-content:space-between;padding:6px 4px;border-bottom:1px solid rgba(255,255,255,0.02)}
+@media(max-width:900px){
+  /* Reduce right column on medium screens */
+  .right{width:420px}
+}
+@media(max-width:720px){
+  .main{flex-direction:column}
+  .right{width:100%}
+  .chart{min-height:360px}
+}

@@ -1,12 +1,16 @@
+import asyncio
+import json
+import math
+import random
+import time
 import hashlib
 import os
 import platform
-import time
 import uuid
 from typing import Any, Dict, Optional
 
 import httpx
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, WebSocket, WebSocketDisconnect, HTTPException
 from fastapi.responses import FileResponse
 from pydantic import BaseModel
 
@@ -50,9 +54,32 @@ class R(BaseModel):
         return cls(code=500, msg=msg, data=None)
 
 
+# WebSocket endpoint
+@app.websocket("/ws")
+async def websocket_endpoint(websocket: WebSocket):
+    """Send simulated BTC price updates every 500ms."""
+    await websocket.accept()
+    try:
+        price = 78000.00
+        while True:
+            price += random.uniform(-15, 15)
+            wobble = math.sin(time.time() / 10.0) * 4.0
+            price = round(price + wobble, 2)
+            payload = {"price": price, "time": int(time.time() * 1000)}
+            await websocket.send_text(json.dumps(payload))
+            await asyncio.sleep(0.5)
+    except WebSocketDisconnect:
+        return
+    except Exception:
+        try:
+            await websocket.close()
+        except Exception:
+            pass
+        return
+
+
 @app.post("/auth", response_model=R)
 async def mock_auth(req: ActivateRequest):
-    """模拟后端验证接口，上线后替换 AUTH_URL 指向真实后端即可。"""
     if req.activation_code != VALID_ACTIVATION_CODE:
         return R.fail("激活码错误")
 
@@ -68,7 +95,6 @@ async def mock_auth(req: ActivateRequest):
 
 
 async def _verify_online(device_id: str, activation_code: str) -> R:
-    """请求后端验证激活码。"""
     body = {"device_id": device_id, "activation_code": activation_code}
     try:
         async with httpx.AsyncClient(timeout=8) as client:
@@ -213,3 +239,31 @@ async def auth_status():
         return R.fail("数据库错误")
 
     return R.ok(auth.model_dump())
+
+
+# --- Static file fallback (registered last) ---
+ui_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "ui"))
+
+if os.path.isdir(ui_dir):
+    @app.get("/{full_path:path}")
+    async def serve_ui(full_path: str):
+        # Normalize and protect against path traversal.
+        if not full_path or full_path in ("/", "\\"):
+            requested = os.path.join(ui_dir, "index.html")
+        else:
+            requested = os.path.normpath(os.path.join(ui_dir, full_path.lstrip("/")))
+
+        requested_abs = os.path.abspath(requested)
+        if not os.path.commonpath([ui_dir, requested_abs]) == ui_dir:
+            raise HTTPException(status_code=404, detail="Not found")
+
+        if os.path.isdir(requested_abs):
+            index = os.path.join(requested_abs, "index.html")
+            if os.path.exists(index):
+                return FileResponse(index)
+            raise HTTPException(status_code=404, detail="Not found")
+
+        if os.path.exists(requested_abs) and os.path.isfile(requested_abs):
+            return FileResponse(requested_abs)
+
+        raise HTTPException(status_code=404, detail="Not found")
