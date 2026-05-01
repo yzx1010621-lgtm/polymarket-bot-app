@@ -1,10 +1,213 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="zh-CN">
 <head>
     <meta charset="UTF-8">
-    <title>Title</title>
+    <title>产品激活</title>
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <style>
+        :root{
+            --bg:#f4f7fb;
+            --card:#ffffff;
+            --muted:#64748b;
+            --accent:#2463d6;
+            --accent-2:#1976d2;
+            --success:#1b5e20;
+            --danger:#b00020;
+            --radius:10px;
+            --glass: rgba(255,255,255,0.6);
+        }
+        *{box-sizing:border-box}
+        body{
+            margin:0; font-family: Inter, "Segoe UI", Roboto, Arial, sans-serif; background:linear-gradient(180deg,var(--bg),#eef4ff 120%); color:#0f1724;
+            -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;
+            min-height:100vh; display:flex; align-items:center; justify-content:center; padding:24px;
+        }
+        .container{
+            width:100%; max-width:520px; background:var(--card); border-radius:var(--radius); padding:22px; box-shadow:0 10px 30px rgba(16,24,40,0.08);
+            border:1px solid rgba(15,23,36,0.04);
+        }
+        .header{
+            display:flex; align-items:center; gap:12px; padding-bottom:10px; border-bottom:1px solid rgba(15,23,36,0.04); margin-bottom:18px;
+        }
+        .logo{
+            width:48px; height:48px; border-radius:10px; background:linear-gradient(135deg,var(--accent),var(--accent-2)); display:flex; align-items:center; justify-content:center; color:#fff; font-weight:700; font-size:18px;
+            box-shadow:0 6px 18px rgba(36,99,214,0.18);
+        }
+        h2{margin:0; font-size:18px}
+        .subtitle{font-size:13px; color:var(--muted)}
+
+        label{display:block; font-size:13px; color:var(--muted); margin-bottom:8px}
+        .device-card{background:linear-gradient(180deg,#f8fbff,#ffffff); padding:12px; border-radius:8px; display:flex; align-items:center; gap:10px; justify-content:space-between; border:1px solid rgba(15,23,36,0.04);}        .device-id{font-family:monospace; font-size:13px; color:#0b1220; word-break:break-all}
+        .btn-copy{background:transparent; border:1px solid rgba(15,23,36,0.06); color:var(--accent-2); padding:6px 10px; border-radius:8px; cursor:pointer}
+
+        /* 设备 ID 不可用时的灰显样式 */
+        .device-card.error .device-id{ color:var(--muted); }
+
+        .row{margin-top:14px}
+        .input-wrap{position:relative}
+        input[type="text"]{
+            width:100%; padding:12px 40px 12px 12px; border-radius:8px; border:1px solid rgba(15,23,36,0.06); font-size:14px; background:#fbfdff; color:#071023;
+            transition:box-shadow .18s ease, border-color .18s ease;
+        }
+        input[type="text"]:focus{outline:none; box-shadow:0 6px 20px rgba(36,99,214,0.08); border-color:var(--accent)}
+        .input-action{position:absolute; right:8px; top:50%; transform:translateY(-50%); display:flex; gap:6px}
+        .icon-btn{background:transparent; border:none; padding:6px; cursor:pointer; color:var(--muted)}
+
+        .actions{display:flex; gap:10px; margin-top:18px}
+        .btn{flex:1; padding:10px 14px; border-radius:10px; border:none; cursor:pointer; color:#fff; font-weight:600; font-size:14px; box-shadow:0 8px 20px rgba(25,118,210,0.12); background:linear-gradient(90deg,var(--accent),var(--accent-2)); transition:transform .12s ease, opacity .12s ease}
+        .btn:active{transform:translateY(1px)}
+        .btn.secondary{background:#6b7280; box-shadow:none}
+        .btn[disabled]{opacity:0.6; cursor:not-allowed}
+
+        .status{margin-top:12px; min-height:24px; display:flex; align-items:center; gap:8px; font-size:13px}
+        .status .dot{width:10px; height:10px; border-radius:50%}
+        .status.ok{color:var(--success)} .status.ok .dot{background:var(--success)}
+        .status.error{color:var(--danger)} .status.error .dot{background:var(--danger)}
+        .status.info{color:var(--accent-2)} .status.info .dot{background:var(--accent-2)}
+
+        .hint{margin-top:10px; font-size:12px; color:var(--muted)}
+
+        /* 响应式 */
+        @media (max-width:420px){
+            .header{gap:10px}
+            .logo{width:42px;height:42px}
+            .container{padding:16px}
+            .actions{flex-direction:column}
+        }
+    </style>
 </head>
 <body>
+<div class="container" role="main">
+    <div class="header">
+        <div class="logo">Bot</div>
+        <div>
+            <h2>产品激活</h2>
+            <div class="subtitle">请输入激活码以启用本设备</div>
+        </div>
+    </div>
 
+    <div class="row">
+        <label>设备 ID（只读）</label>
+        <div class="device-card">
+            <div id="device" class="device-id">-</div>
+            <div style="display:flex;gap:8px;align-items:center;">
+                <button id="copyBtn" class="btn-copy" title="复制设备ID">复制</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="row">
+        <label for="code">激活码</label>
+        <div class="input-wrap">
+            <input id="code" type="text" placeholder="输入激活码" aria-label="激活码" />
+            <div class="input-action">
+                <button id="clearBtn" class="icon-btn" title="清除输入">✕</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="row actions">
+        <button id="activateBtn" class="btn">激活</button>
+        <button id="exitBtn" class="btn secondary">退出</button>
+    </div>
+
+    <div id="status" class="status info"><span class="dot"></span><span id="statusText">等待操作</span></div>
+    <div class="hint">如果遇到问题，请检查网络或联系管理员。</div>
+</div>
+
+<script>
+(async function(){
+    const statusEl = document.getElementById('status');
+    const statusText = document.getElementById('statusText');
+    const deviceEl = document.getElementById('device');
+    const deviceCard = deviceEl.parentElement;
+    const codeEl = document.getElementById('code');
+    const btn = document.getElementById('activateBtn');
+    const exitBtn = document.getElementById('exitBtn');
+    const copyBtn = document.getElementById('copyBtn');
+    const clearBtn = document.getElementById('clearBtn');
+
+    function setStatus(text, type='info'){
+        statusText.textContent = text || '';
+        statusEl.className = 'status ' + type;
+    }
+
+    async function safeJson(res){ try{ return await res.json(); }catch(e){ return null; } }
+
+    // 获取设备 ID
+    try{
+        const d = await fetch('/device');
+        const dj = await safeJson(d);
+        if(dj && dj.code===0 && dj.data && dj.data.device_id){
+            deviceEl.textContent = dj.data.device_id;
+            deviceCard.classList.remove('error');
+            // 当存在设备 ID 时启用复制和激活按钮
+            copyBtn.disabled = false;
+            copyBtn.style.visibility = 'visible';
+            btn.disabled = false;
+        } else {
+            // 保持设备显示为占位符；仅在状态区域显示错误
+            deviceEl.textContent = '无';
+            deviceCard.classList.add('error');
+            setStatus('获取设备ID失败，请联系管理员', 'error');
+            // 隐藏/禁用需要设备 ID 的操作
+            copyBtn.disabled = true;
+            copyBtn.style.visibility = 'hidden';
+            btn.disabled = true;
+        }
+    }catch(e){
+        deviceEl.textContent = '-';
+        deviceCard.classList.add('error');
+        setStatus('连接错误', 'error');
+        copyBtn.disabled = true;
+        copyBtn.style.visibility = 'hidden';
+        btn.disabled = true;
+    }
+
+    async function checkAuth(){
+        try{
+            const r = await fetch('/auth/status');
+            const j = await safeJson(r);
+            if(j && j.code===0){ setStatus('已激活 — 允许访问', 'ok'); setTimeout(()=>{ window.location.href = '/'; }, 800); return true; }
+            return false;
+        }catch(e){ return false; }
+    }
+    await checkAuth();
+
+    // 复制设备 ID
+    copyBtn.addEventListener('click', async ()=>{
+        const text = deviceEl.textContent.trim();
+        if(!text) return;
+        try{
+            await navigator.clipboard.writeText(text);
+            setStatus('设备ID已复制', 'ok');
+        }catch(e){ setStatus('复制失败，请手动选择复制', 'error'); }
+    });
+
+    clearBtn.addEventListener('click', ()=>{ codeEl.value=''; codeEl.focus(); });
+
+    // 按回车提交
+    codeEl.addEventListener('keydown', (e)=>{ if(e.key === 'Enter'){ btn.click(); } });
+
+    btn.addEventListener('click', async ()=>{
+        const device_id = deviceEl.textContent.trim();
+        const activation_code = codeEl.value.trim();
+        if(!activation_code){ setStatus('请输入激活码', 'error'); return; }
+        btn.disabled = true; setStatus('正在验证...', 'info');
+        try{
+            const res = await fetch('/activate', {
+                method:'POST', headers:{ 'Content-Type':'application/json' },
+                body: JSON.stringify({ device_id, activation_code })
+            });
+            const j = await safeJson(res);
+            if(!j){ setStatus('服务错误，请联系管理员', 'error'); btn.disabled=false; return; }
+            if(j.code===0){ setStatus('激活成功，正在进入系统', 'ok'); setTimeout(()=>{ window.location.href = '/'; }, 600); }
+            else { setStatus('❌ ' + (j.msg || '激活失败'), 'error'); btn.disabled=false; }
+        }catch(e){ setStatus('网络错误', 'error'); btn.disabled=false; }
+    });
+
+    exitBtn.addEventListener('click', ()=>{ try{ window.close(); }catch(e){} });
+})();
+</script>
 </body>
 </html>
