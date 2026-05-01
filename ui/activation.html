@@ -168,7 +168,7 @@
         try{
             const r = await fetch('/auth/status');
             const j = await safeJson(r);
-            if(j && j.code===0){ setStatus('已激活 — 允许访问', 'ok'); setTimeout(()=>{ window.location.href = '/'; }, 800); return true; }
+            if(j && j.code===0){ setStatus('已激活 — 允许访问', 'ok'); setTimeout(()=>{ window.location.href = '/home'; }, 800); return true; }
             return false;
         }catch(e){ return false; }
     }
@@ -201,7 +201,7 @@
             });
             const j = await safeJson(res);
             if(!j){ setStatus('服务错误，请联系管理员', 'error'); btn.disabled=false; return; }
-            if(j.code===0){ setStatus('激活成功，正在进入系统', 'ok'); setTimeout(()=>{ window.location.href = '/'; }, 600); }
+            if(j.code===0){ setStatus('激活成功，正在进入系统', 'ok'); setTimeout(()=>{ window.location.href = '/home'; }, 600); }
             else { setStatus('❌ ' + (j.msg || '激活失败'), 'error'); btn.disabled=false; }
         }catch(e){ setStatus('网络错误', 'error'); btn.disabled=false; }
     });

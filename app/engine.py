@@ -11,9 +11,13 @@ app/engine.py
 - 方法带有详细中文注释，便于后续扩展。
 """
 
-import asyncio
 import logging
+import socket
+import threading
+import time
 from typing import Optional
+
+import uvicorn
 
 
 class Engine:
@@ -29,12 +33,34 @@ class Engine:
     """
 
     def __init__(self) -> None:
-        # 用于通知停止的事件
-        self._stop_event = asyncio.Event()
-        # 后台主任务句柄
-        self._main_task: Optional[asyncio.Task] = None
-        # 标志当前是否处于运行中
+        self._host = "127.0.0.1"
+        self._port = 8000
+        self._server: Optional[uvicorn.Server] = None
+        self._server_thread: Optional[threading.Thread] = None
+        self._stopped_event = threading.Event()
         self._running = False
+
+    @property
+    def base_url(self) -> str:
+        return f"http://{self._host}:{self._port}/"
+
+    def _wait_port_ready(self, timeout_seconds: float = 8.0) -> bool:
+        deadline = time.time() + timeout_seconds
+        while time.time() < deadline:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+                sock.settimeout(0.4)
+                if sock.connect_ex((self._host, self._port)) == 0:
+                    return True
+            time.sleep(0.1)
+        return False
+
+    def _run_server(self) -> None:
+        try:
+            if self._server is not None:
+                self._server.run()
+        finally:
+            self._stopped_event.set()
+            self._running = False
 
     async def start(self) -> None:
         """
@@ -45,72 +71,50 @@ class Engine:
             logging.debug("Engine 已经在运行，start() 调用被忽略")
             return
 
-        logging.info("Engine 开始启动...")
-        # 清除停止事件，表示运行状态
-        self._stop_event.clear()
+        logging.info("Engine 开始启动 FastAPI...")
+        self._stopped_event.clear()
         self._running = True
+        config = uvicorn.Config(
+            "app.api:app",
+            host=self._host,
+            port=self._port,
+            log_level="info",
+            reload=False,
+        )
+        self._server = uvicorn.Server(config)
+        self._server_thread = threading.Thread(
+            target=self._run_server,
+            name="uvicorn-server-thread",
+            daemon=True,
+        )
+        self._server_thread.start()
 
-        # 在事件循环中创建后台任务执行主逻辑
-        self._main_task = asyncio.create_task(self._run_main())
-
-    async def _run_main(self) -> None:
-        """
-        引擎的主循环函数。当前实现为演示用途：每秒一次空循环，直到收到停止信号。
-        在真实项目中，在此处调用策略调度、网络连接、数据处理等逻辑。
-
-        注意：要妥善处理 asyncio.CancelledError，以便在取消任务时能够优雅退出。
-        """
-        logging.info("Engine 主任务已启动")
-        try:
-            # 主循环：一直运行直到收到停止事件
-            while not self._stop_event.is_set():
-                # TODO: 在此放置实际的主周期性工作，例如读取消息、调度策略、心跳等
-                await asyncio.sleep(1)  # 占位：让出控制权，避免阻塞事件循环
-
-        except asyncio.CancelledError:
-            logging.info("Engine 主任务收到取消请求，准备退出")
-            raise
-        except Exception:
-            logging.exception("Engine 主任务发生未处理异常")
-        finally:
-            # 标记为已停止，确保等待器能被唤醒
+        if not self._wait_port_ready():
             self._running = False
-            self._stop_event.set()
-            logging.info("Engine 主任务已退出")
+            raise RuntimeError(f"FastAPI 启动失败，端口 {self._port} 未就绪")
+        logging.info("FastAPI 已启动：%s", self.base_url)
 
     async def stop(self) -> None:
         """
         请求停止引擎：设置停止事件并取消后台任务，等待其结束。
         可以被重复调用。
         """
-        if not self._running and self._stop_event.is_set():
-            logging.debug("Engine 已经停止，stop() 调用被忽略")
+        if not self._running:
             return
 
-        logging.info("Engine 正在停止...")
-        # 通知主循环退出
-        self._stop_event.set()
+        logging.info("Engine 正在停止 FastAPI...")
+        if self._server is not None:
+            self._server.should_exit = True
 
-        # 如果主任务存在，取消并等待其结束
-        if self._main_task is not None:
-            self._main_task.cancel()
-            try:
-                await self._main_task
-            except asyncio.CancelledError:
-                # 取消是预期行为
-                pass
-            except Exception:
-                logging.exception("等待主任务结束时发生异常")
+        if self._server_thread is not None and self._server_thread.is_alive():
+            self._server_thread.join(timeout=5)
 
         self._running = False
+        self._stopped_event.set()
         logging.info("Engine 已停止")
 
-    async def wait_stopped(self) -> None:
-        """
-        等待引擎完全停止（直到 stop() 完成并且主任务退出）。
-        在外部调用时会阻塞当前协程直到引擎停止。
-        """
-        await self._stop_event.wait()
+    async def wait_stopped(self, timeout: Optional[float] = None) -> bool:
+        return self._stopped_event.wait(timeout=timeout)
 
     def is_running(self) -> bool:
         """

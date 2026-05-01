@@ -70,7 +70,27 @@ def get_user_by_activation_code(code: str) -> Optional[Dict[str, Any]]:
             conn.close()
 
 
-def upsert_user(user_id: int, device_id: str, activation_code: str, activated_at: int, expires_at: int) -> Dict[str, Any]:
+def get_user_by_activation_code_for_other_device(code: str, device_id: str) -> Optional[Dict[str, Any]]:
+    with _conn_lock:
+        conn = _get_conn()
+        try:
+            cur = conn.cursor()
+            cur.execute(
+                "SELECT * FROM users WHERE activation_code = ? AND device_id != ?",
+                (code, device_id),
+            )
+            return cur.fetchone()
+        finally:
+            conn.close()
+
+
+def upsert_user(
+    user_id: int,
+    device_id: str,
+    activation_code: str,
+    activated_at: int,
+    expires_at: int,
+) -> Dict[str, Any]:
     """插入或更新用户授权记录，返回最新记录。"""
     now = int(time.time())
     with _conn_lock:

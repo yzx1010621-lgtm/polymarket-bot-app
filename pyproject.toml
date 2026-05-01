@@ -2,9 +2,10 @@
 name = "polymarket-bot-app"
 version = "0.1.0"
 description = "Add your description here"
-requires-python = ">=3.14"
+requires-python = ">=3.13,<3.14"
 dependencies = [
-    "fastapi>=0.136.1",
-    "getmac>=0.9.5",
-    "uvicorn>=0.46.0",
+    "fastapi",
+    "getmac",
+    "pywebview",
+    "uvicorn",
 ]
